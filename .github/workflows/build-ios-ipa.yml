@@ -1,0 +1,65 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Bundle ID (Sideloadly 会按你的 Apple ID 自动改签，保持默认即可)"
+        required: false
+        default: "com.yuyin.sideload"
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Config.xcconfig (No-HealthKit for free Apple ID sideloading)
+        working-directory: app/ios
+        run: |
+          cat > Config.xcconfig <<EOF
+          YUYIN_TEAM =
+          YUYIN_BUNDLE_ID = ${{ github.event.inputs.bundle_id || 'com.yuyin.sideload' }}
+          YUYIN_URL =
+          YUYIN_TOKEN =
+          YUYIN_ENTITLEMENTS = Yuyin/Yuyin-NoHealth.entitlements
+          EOF
+
+      - name: Generate Xcode project
+        working-directory: app/ios
+        run: xcodegen generate
+
+      - name: Build unsigned Yuyin.app for iOS
+        working-directory: app/ios
+        run: |
+          xcodebuild \
+            -project Yuyin.xcodeproj \
+            -scheme Yuyin \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package Yuyin-unsigned.ipa
+        working-directory: app/ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Yuyin.app Payload/Yuyin.app
+          zip -r -y Yuyin-unsigned.ipa Payload
+          ls -lh Yuyin-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuyin-unsigned-ipa
+          path: app/ios/Yuyin-unsigned.ipa
+          retention-days: 14
